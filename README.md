@@ -26,6 +26,17 @@
 
 ## 界面预览
 
+<div align="center">
+
+![界面预览：工作台 → 看板 → 日历 → 甘特图 → 任务详情](docs/screenshots/preview.gif)
+
+<sub>工作台 → 看板 → 日历 → 甘特图 → 任务详情（自动轮播）</sub>
+
+</div>
+
+<details>
+<summary><b>查看静态大图</b></summary>
+
 | 工作台 | 看板 |
 | :---: | :---: |
 | ![工作台](docs/screenshots/dashboard.png) | ![看板](docs/screenshots/board.png) |
@@ -33,9 +44,6 @@
 | 日历 | 甘特图 |
 | :---: | :---: |
 | ![日历](docs/screenshots/calendar.png) | ![甘特图](docs/screenshots/gantt.png) |
-
-<details>
-<summary><b>任务详情（阶段进度 / 状态时间线 / 超期原因）</b></summary>
 
 ![任务详情](docs/screenshots/task-detail.png)
 
@@ -90,7 +98,7 @@ npm run build
 npm start
 ```
 
-访问 `http://<主机IP>:8067/taskBoard`（前端 basename 为 `/taskBoard`），首次使用在登录页注册账号。
+访问 `http://127.0.0.1:8067/taskBoard`（前端 basename 为 `/taskBoard`），首次使用在登录页注册账号。
 
 开发调试：
 
