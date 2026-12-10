@@ -1,0 +1,189 @@
+{
+  "title": "任务看板快速上手",
+  "brand": "任务看板",
+  "panel_title": "快速上手实操演示",
+  "voice": "female",
+  "layout": {
+    "win": [48, 48, 1360, 972],
+    "panel": [1432, 48, 456, 984],
+    "subs_pos": [80, 860]
+  },
+  "scenes": [
+    {
+      "id": "login",
+      "title": "访问网址并登录",
+      "image": "screens/login.png",
+      "narration": "欢迎使用任务看板。首先打开浏览器，在地址栏输入任务看板的访问地址：10.234.75.103，端口 8067，路径 taskBoard。进入登录页后，输入你的登录名和密码，再点击登录按钮，就可以进入工作台。",
+      "actions": [
+        { "type": "move", "anchor": "登录名", "offset": -0.3, "duration": 0.7, "x": 916, "y": 595 },
+        { "type": "type", "anchor": "登录名", "offset": 0.1, "duration": 1.2, "hold": 0.8, "rect": [610, 571, 612, 48], "text": "刘洪村" },
+        { "type": "move", "anchor": "密码", "offset": -0.2, "duration": 0.6, "x": 896, "y": 783 },
+        { "type": "type", "anchor": "密码", "offset": 0.2, "duration": 1.0, "hold": 0.8, "rect": [610, 759, 572, 48], "text": "********" },
+        { "type": "move", "anchor": "登录按钮", "offset": -0.2, "duration": 0.6, "x": 896, "y": 911 },
+        { "type": "click", "anchor": "登录按钮", "offset": 0.4, "duration": 0.7, "x": 896, "y": 911 }
+      ]
+    },
+    {
+      "id": "dashboard",
+      "title": "工作台：四类任务总览",
+      "image": "screens/dashboard.png",
+      "narration": "登录后进入工作台。顶部四张卡片分别是待处理、进行中、已完成和已超期，卡片上的数字就是对应任务的数量。下方是我的任务列表，可以看到标题、截止时间和我的状态。点击任意一张卡片，就能查看这一类任务。",
+      "actions": [
+        { "type": "spotlight", "anchor": "待处理", "offset": 0.2, "duration": 4.6, "rect": [480, 176, 1264, 278], "label": "四类任务一目了然" },
+        { "type": "highlight", "anchor": "我的任务", "offset": 0.1, "duration": 3.2, "rect": [480, 590, 1264, 166], "label": "我的任务", "style": "box" },
+        { "type": "move", "anchor": "点击任意一张卡片", "offset": 0.0, "duration": 0.7, "x": 626, "y": 315 },
+        { "type": "click", "anchor": "点击任意一张卡片", "offset": 0.4, "duration": 0.7, "x": 626, "y": 315 }
+      ]
+    },
+    {
+      "id": "pending",
+      "title": "待处理任务列表",
+      "image": "screens/pending-modal.png",
+      "narration": "先点击待处理卡片。弹窗里列出所有待处理任务，这条评审材料准备就是其中之一。点击任务标题，就能打开任务详情。",
+      "actions": [
+        { "type": "highlight", "anchor": "弹窗里", "offset": 0.0, "duration": 2.4, "rect": [124, 304, 1544, 238], "label": "待处理任务", "style": "box" },
+        { "type": "move", "anchor": "点击任务标题", "offset": -0.1, "duration": 0.7, "x": 896, "y": 423 },
+        { "type": "click", "anchor": "点击任务标题", "offset": 0.3, "duration": 0.7, "x": 896, "y": 423 }
+      ]
+    },
+    {
+      "id": "pending-detail",
+      "title": "任务详情：阶段与我的状态",
+      "image": "screens/pending-detail.png",
+      "narration": "任务详情会完整展开。这里能看到任务的阶段进度、每个阶段的负责人和完成情况，以及我的状态。如果你负责某个阶段，可以点击更新我的状态来推进它。看完后点击右上角关闭。",
+      "actions": [
+        { "type": "highlight", "anchor": "阶段进度", "offset": 0.1, "duration": 4.2, "rect": [104, 801, 1584, 490], "label": "阶段进度", "style": "box" },
+        { "type": "highlight", "anchor": "更新我的状态", "offset": -0.2, "duration": 2.6, "rect": [1458, 895, 200, 48], "label": "我负责的阶段可更新" },
+        { "type": "move", "anchor": "右上角关闭", "offset": 0.0, "duration": 0.7, "x": 1736, "y": 56 },
+        { "type": "click", "anchor": "右上角关闭", "offset": 0.4, "duration": 0.7, "x": 1736, "y": 56 }
+      ]
+    },
+    {
+      "id": "inprogress-entry",
+      "title": "进入进行中任务",
+      "image": "screens/dashboard.png",
+      "narration": "回到工作台，再看进行中。点击进行中卡片，查看正在推进的任务。",
+      "actions": [
+        { "type": "spotlight", "anchor": "进行中", "offset": 0.2, "duration": 3.0, "rect": [804, 176, 292, 278], "label": "进行中" },
+        { "type": "move", "anchor": "点击进行中卡片", "offset": 0.0, "duration": 0.7, "x": 950, "y": 315 },
+        { "type": "click", "anchor": "点击进行中卡片", "offset": 0.4, "duration": 0.7, "x": 950, "y": 315 }
+      ]
+    },
+    {
+      "id": "inprogress-modal",
+      "title": "进行中任务列表",
+      "image": "screens/inprogress-modal.png",
+      "narration": "弹窗里是进行中的任务。选择验证过程PR流程推动这条任务，点击进入详情。",
+      "actions": [
+        { "type": "highlight", "anchor": "进行中的任务", "offset": 0.0, "duration": 2.4, "rect": [124, 304, 1544, 362], "label": "进行中任务", "style": "box" },
+        { "type": "move", "anchor": "点击进入详情", "offset": -0.1, "duration": 0.7, "x": 896, "y": 485 },
+        { "type": "click", "anchor": "点击进入详情", "offset": 0.3, "duration": 0.7, "x": 896, "y": 485 }
+      ]
+    },
+    {
+      "id": "task-detail",
+      "title": "查看阶段进度",
+      "image": "screens/task6-detail.png",
+      "narration": "这条任务有四个阶段。绿色表示已完成，蓝色表示进行中，灰色是待开始。第二个阶段由我负责，状态还是待处理。点击这个阶段右下角的更新我的状态。",
+      "actions": [
+        { "type": "highlight", "anchor": "四个阶段", "offset": 0.1, "duration": 4.0, "rect": [104, 337, 1584, 780], "label": "阶段进度", "style": "box" },
+        { "type": "spotlight", "anchor": "第二个阶段", "offset": 0.2, "duration": 3.4, "rect": [104, 601, 1584, 244], "label": "我负责的阶段" },
+        { "type": "highlight", "anchor": "更新我的状态", "offset": -0.2, "duration": 2.2, "rect": [1458, 695, 200, 48], "label": "更新我的状态" },
+        { "type": "move", "anchor": "更新我的状态", "offset": 0.5, "duration": 0.6, "x": 1558, "y": 719 },
+        { "type": "click", "anchor": "更新我的状态", "offset": 1.0, "duration": 0.7, "x": 1558, "y": 719 }
+      ]
+    },
+    {
+      "id": "status-modal",
+      "title": "更新阶段状态",
+      "image": "screens/status-modal.png",
+      "narration": "在弹出的窗口里选择新状态，比如进行中，也可以补充备注。确认无误后点击确认修改。",
+      "actions": [
+        { "type": "highlight", "anchor": "选择新状态", "offset": 0.1, "duration": 3.0, "rect": [424, 524, 558, 64], "label": "选择新状态", "style": "box" },
+        { "type": "move", "anchor": "进行中", "offset": 0.0, "duration": 0.6, "x": 644, "y": 556 },
+        { "type": "click", "anchor": "进行中", "offset": 0.3, "duration": 0.7, "x": 644, "y": 556 },
+        { "type": "move", "anchor": "确认修改", "offset": 0.0, "duration": 0.7, "x": 1280, "y": 888 },
+        { "type": "click", "anchor": "确认修改", "offset": 0.5, "duration": 0.7, "x": 1280, "y": 888 }
+      ]
+    },
+    {
+      "id": "status-updated",
+      "title": "状态更新成功",
+      "image": "screens/task6-detail-updated.png",
+      "narration": "状态更新成功，右上角会出现提示，阶段卡片上的我的状态也会立刻变成进行中。这样团队其他成员就能实时看到进展。点击关闭返回工作台。",
+      "actions": [
+        { "type": "highlight", "anchor": "状态更新成功", "offset": 0.1, "duration": 3.0, "rect": [778, 16, 236, 80], "label": "状态已更新" },
+        { "type": "highlight", "anchor": "进行中", "offset": 0.1, "duration": 3.2, "rect": [104, 601, 1584, 244], "label": "我的状态：进行中", "style": "box" },
+        { "type": "move", "anchor": "点击关闭", "offset": 0.0, "duration": 0.7, "x": 1736, "y": 56 },
+        { "type": "click", "anchor": "点击关闭", "offset": 0.4, "duration": 0.7, "x": 1736, "y": 56 }
+      ]
+    },
+    {
+      "id": "overdue-entry",
+      "title": "进入已超期任务",
+      "image": "screens/dashboard.png",
+      "narration": "最后看已超期。红色数字表示已经超过截止时间还没完成的任务。点击已超期卡片。",
+      "actions": [
+        { "type": "spotlight", "anchor": "已超期", "offset": 0.2, "duration": 3.2, "rect": [1452, 176, 292, 278], "label": "已超期" },
+        { "type": "move", "anchor": "点击已超期卡片", "offset": 0.0, "duration": 0.7, "x": 1598, "y": 315 },
+        { "type": "click", "anchor": "点击已超期卡片", "offset": 0.4, "duration": 0.7, "x": 1598, "y": 315 }
+      ]
+    },
+    {
+      "id": "overdue-modal",
+      "title": "已超期任务列表",
+      "image": "screens/overdue-modal.png",
+      "narration": "弹窗列出所有超期任务，标题上带有红色已超期标签。选择这条超期提醒验证任务，点击查看详情。",
+      "actions": [
+        { "type": "highlight", "anchor": "超期任务", "offset": 0.0, "duration": 2.4, "rect": [124, 304, 1544, 166], "label": "已超期任务", "style": "box" },
+        { "type": "move", "anchor": "点击查看详情", "offset": -0.1, "duration": 0.7, "x": 896, "y": 387 },
+        { "type": "click", "anchor": "点击查看详情", "offset": 0.3, "duration": 0.7, "x": 896, "y": 387 }
+      ]
+    },
+    {
+      "id": "overdue-detail",
+      "title": "超期任务详情",
+      "image": "screens/overdue-detail.png",
+      "narration": "详情页会标红截止时间，并显示已超期标签，提醒你尽快处理。处理完成后，同样可以在阶段里更新状态。看完点击关闭。",
+      "actions": [
+        { "type": "spotlight", "anchor": "已超期标签", "offset": 0.1, "duration": 3.2, "rect": [340, 186, 104, 44], "label": "已超期" },
+        { "type": "highlight", "anchor": "标红截止时间", "offset": -0.1, "duration": 2.6, "rect": [48, 150, 1696, 260], "label": "截止时间已标红", "style": "box" },
+        { "type": "move", "anchor": "点击关闭", "offset": 0.0, "duration": 0.7, "x": 1736, "y": 56 },
+        { "type": "click", "anchor": "点击关闭", "offset": 0.4, "duration": 0.7, "x": 1736, "y": 56 }
+      ]
+    },
+    {
+      "id": "notifications-entry",
+      "title": "打开消息通知",
+      "image": "screens/dashboard.png",
+      "narration": "工作台右上角的铃铛是消息通知。有未读消息时，铃铛上会显示红色角标。点击铃铛查看。",
+      "actions": [
+        { "type": "spotlight", "anchor": "消息通知", "offset": 0.1, "duration": 3.4, "rect": [1120, 15, 100, 100], "label": "消息通知" },
+        { "type": "move", "anchor": "点击铃铛", "offset": 0.0, "duration": 0.7, "x": 1170, "y": 63 },
+        { "type": "click", "anchor": "点击铃铛", "offset": 0.4, "duration": 0.7, "x": 1170, "y": 63 }
+      ]
+    },
+    {
+      "id": "notifications",
+      "title": "消息通知面板",
+      "image": "screens/notifications.png",
+      "narration": "消息面板里汇总了任务完成、阶段开始、即将截止和已超期等通知，未读消息左侧有圆点。点击任意一条，就能直接跳到对应任务详情。",
+      "actions": [
+        { "type": "spotlight", "anchor": "消息面板", "offset": 0.0, "duration": 2.6, "rect": [462, 146, 720, 906], "label": "消息通知" },
+        { "type": "highlight", "anchor": "未读消息", "offset": -0.1, "duration": 3.2, "rect": [462, 212, 720, 163], "label": "未读消息", "style": "box" },
+        { "type": "move", "anchor": "点击任意一条", "offset": 0.0, "duration": 0.7, "x": 822, "y": 293 },
+        { "type": "click", "anchor": "点击任意一条", "offset": 0.4, "duration": 0.7, "x": 822, "y": 293 }
+      ]
+    },
+    {
+      "id": "notif-detail",
+      "title": "从消息直达任务",
+      "image": "screens/notif-detail.png",
+      "narration": "点击通知后会自动打开对应任务详情，同时这条消息标记为已读。这样你就能从消息直接回到任务，快速跟进。以上就是任务看板的快速上手操作。",
+      "actions": [
+        { "type": "highlight", "anchor": "任务详情", "offset": 0.1, "duration": 4.0, "rect": [48, 150, 1696, 300], "label": "任务详情", "style": "box" },
+        { "type": "toast", "anchor": "以上就是", "offset": 0.2, "duration": 3.4, "text": "快速上手完成" }
+      ]
+    }
+  ]
+}

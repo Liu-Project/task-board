@@ -1,0 +1,20 @@
+{
+  "name": "task-board",
+  "private": true,
+  "version": "1.1.0",
+  "description": "轻量级团队任务协作看板：任务/阶段指派、串行依赖、阻塞与超期闭环、四视图与 SSE 实时同步",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "build": "npm run build -w server && npm run build -w web",
+    "start": "node server/dist/app.js",
+    "dev:server": "npm run build -w server && node server/dist/app.js",
+    "dev:web": "npm run dev -w web"
+  }
+}
