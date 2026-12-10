@@ -37,13 +37,23 @@
 <details>
 <summary><b>查看静态大图</b></summary>
 
-| 工作台 | 看板 |
-| :---: | :---: |
-| ![工作台](docs/screenshots/dashboard.png) | ![看板](docs/screenshots/board.png) |
+**工作台**
 
-| 日历 | 甘特图 |
-| :---: | :---: |
-| ![日历](docs/screenshots/calendar.png) | ![甘特图](docs/screenshots/gantt.png) |
+![工作台](docs/screenshots/dashboard.png)
+
+**看板**
+
+![看板](docs/screenshots/board.png)
+
+**日历**
+
+![日历](docs/screenshots/calendar.png)
+
+**甘特图**
+
+![甘特图](docs/screenshots/gantt.png)
+
+**任务详情**
 
 ![任务详情](docs/screenshots/task-detail.png)
 
