@@ -12,6 +12,8 @@ db.exec('PRAGMA synchronous = NORMAL;');
 db.exec('PRAGMA foreign_keys = ON;');
 db.exec('PRAGMA busy_timeout = 5000;');
 db.exec('PRAGMA cache_size = -32000;');
+db.exec('PRAGMA temp_store = MEMORY;');
+db.exec('PRAGMA mmap_size = 268435456;');
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS users (
@@ -38,8 +40,10 @@ CREATE TABLE IF NOT EXISTS tasks (
   owner_id    INTEGER NOT NULL REFERENCES users(id),
   start_date  TEXT,
   due_date    TEXT,
+  progress    INTEGER NOT NULL DEFAULT 0 CHECK (progress BETWEEN 0 AND 100),
   depends_on_task_id INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
   revoked_at  TEXT,
+  completed_at TEXT,
   deleted_at  TEXT,
   created_at  TEXT NOT NULL,
   updated_at  TEXT NOT NULL
@@ -49,10 +53,14 @@ CREATE TABLE IF NOT EXISTS task_stages (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   task_id    INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
   name       TEXT NOT NULL,
+  note       TEXT NOT NULL DEFAULT '',
   sort_order INTEGER NOT NULL DEFAULT 0,
   status     TEXT NOT NULL DEFAULT 'pending'
              CHECK (status IN ('pending','in_progress','done')),
   due_date   TEXT,
+  start_date TEXT,
+  progress   INTEGER NOT NULL DEFAULT 0 CHECK (progress BETWEEN 0 AND 100),
+  parent_stage_id INTEGER REFERENCES task_stages(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL
 );
 
@@ -113,6 +121,8 @@ CREATE TABLE IF NOT EXISTS notifications (
 CREATE TABLE IF NOT EXISTS groups (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  leader_id  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
   created_by INTEGER NOT NULL REFERENCES users(id),
   created_at TEXT NOT NULL
 );
@@ -121,6 +131,11 @@ CREATE TABLE IF NOT EXISTS group_members (
   group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
   user_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   PRIMARY KEY (group_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS app_meta (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS ix_tasks_owner  ON tasks(owner_id, status, deleted_at);
@@ -150,7 +165,24 @@ if (!taskColumns.some((c) => c.name === 'depends_on_task_id')) {
     'ALTER TABLE tasks ADD COLUMN depends_on_task_id INTEGER REFERENCES tasks(id) ON DELETE SET NULL;'
   );
 }
+if (!taskColumns.some((c) => c.name === 'progress')) {
+  db.exec('ALTER TABLE tasks ADD COLUMN progress INTEGER NOT NULL DEFAULT 0;');
+  db.exec(
+    "UPDATE tasks SET progress = CASE status WHEN 'done' THEN 100 WHEN 'in_progress' THEN 50 ELSE 0 END;"
+  );
+}
+if (!taskColumns.some((c) => c.name === 'completed_at')) {
+  db.exec('ALTER TABLE tasks ADD COLUMN completed_at TEXT;');
+  db.exec("UPDATE tasks SET completed_at = updated_at WHERE status = 'done';");
+}
+if (!taskColumns.some((c) => c.name === 'estimated_hours')) {
+  db.exec('ALTER TABLE tasks ADD COLUMN estimated_hours REAL;');
+}
+if (!taskColumns.some((c) => c.name === 'wbs')) {
+  db.exec('ALTER TABLE tasks ADD COLUMN wbs TEXT;');
+}
 db.exec('CREATE INDEX IF NOT EXISTS ix_tasks_dep ON tasks(depends_on_task_id);');
+db.exec('CREATE INDEX IF NOT EXISTS ix_tasks_completed ON tasks(completed_at);');
 
 const stageColumns = db.prepare('PRAGMA table_info(task_stages)').all() as { name: string }[];
 if (!stageColumns.some((c) => c.name === 'depends_on_stage_id')) {
@@ -158,6 +190,51 @@ if (!stageColumns.some((c) => c.name === 'depends_on_stage_id')) {
     'ALTER TABLE task_stages ADD COLUMN depends_on_stage_id INTEGER REFERENCES task_stages(id) ON DELETE SET NULL;'
   );
 }
+if (!stageColumns.some((c) => c.name === 'progress')) {
+  db.exec('ALTER TABLE task_stages ADD COLUMN progress INTEGER NOT NULL DEFAULT 0;');
+  db.exec(
+    "UPDATE task_stages SET progress = CASE status WHEN 'done' THEN 100 WHEN 'in_progress' THEN 50 ELSE 0 END;"
+  );
+  db.exec(
+    `UPDATE tasks SET progress = COALESCE(
+       (SELECT CAST(ROUND(AVG(progress)) AS INTEGER) FROM task_stages WHERE task_id = tasks.id),
+       progress
+     )
+     WHERE EXISTS (SELECT 1 FROM task_stages WHERE task_id = tasks.id)`
+  );
+}
+if (!stageColumns.some((c) => c.name === 'note')) {
+  db.exec("ALTER TABLE task_stages ADD COLUMN note TEXT NOT NULL DEFAULT '';");
+}
+if (!stageColumns.some((c) => c.name === 'parent_stage_id')) {
+  db.exec(
+    'ALTER TABLE task_stages ADD COLUMN parent_stage_id INTEGER REFERENCES task_stages(id) ON DELETE SET NULL;'
+  );
+}
+if (!stageColumns.some((c) => c.name === 'start_date')) {
+  db.exec('ALTER TABLE task_stages ADD COLUMN start_date TEXT;');
+}
+if (!stageColumns.some((c) => c.name === 'estimated_hours')) {
+  db.exec('ALTER TABLE task_stages ADD COLUMN estimated_hours REAL;');
+}
+if (!stageColumns.some((c) => c.name === 'wbs')) {
+  db.exec('ALTER TABLE task_stages ADD COLUMN wbs TEXT;');
+}
+db.exec('CREATE INDEX IF NOT EXISTS ix_stages_parent ON task_stages(parent_stage_id);');
+
+const partColumns = db.prepare('PRAGMA table_info(participations)').all() as { name: string }[];
+if (!partColumns.some((c) => c.name === 'auto_completed')) {
+  db.exec('ALTER TABLE participations ADD COLUMN auto_completed INTEGER NOT NULL DEFAULT 0;');
+}
+
+const groupColumns = db.prepare('PRAGMA table_info(groups)').all() as { name: string }[];
+if (!groupColumns.some((c) => c.name === 'leader_id')) {
+  db.exec('ALTER TABLE groups ADD COLUMN leader_id INTEGER REFERENCES users(id) ON DELETE SET NULL;');
+}
+if (!groupColumns.some((c) => c.name === 'sort_order')) {
+  db.exec('ALTER TABLE groups ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;');
+}
+
 
 function pad(n: number): string {
   return n < 10 ? `0${n}` : String(n);

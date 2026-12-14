@@ -1,16 +1,20 @@
-import { useMemo, useState, type CSSProperties } from 'react';
-import { Badge, Button, Empty, Modal, Segmented, Skeleton, Space, Tag, Typography } from 'antd';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { Badge, Button, Segmented, Skeleton, Space } from 'antd';
 import { LeftOutlined, RightOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { api } from '../api';
 import type { TaskListItem } from '../types';
-import { TaskListItemRow } from '../components/TaskListItemRow';
-import { TaskDetailDrawer } from '../components/TaskDetailDrawer';
+import { TaskDetailDrawer } from '../components/LazyTaskDetailDrawer';
 import { displayMyStatus, isTaskDone, STATUS_HEX, statusHex } from '../taskStatus';
 import { dayBadge, isWorkday } from '../workdays';
 
 const WEEK_LABELS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+const DAY_CHIP_LIMIT = 6;
+
+function dayKey(day: dayjs.Dayjs): string {
+  return day.format('YYYY-MM-DD');
+}
 
 function startOfWeek(d: dayjs.Dayjs): dayjs.Dayjs {
   const day = d.day();
@@ -42,16 +46,6 @@ function taskHasWorkday(task: TaskListItem): boolean {
   return false;
 }
 
-function overlapsDay(task: TaskListItem, day: dayjs.Dayjs): boolean {
-  const span = taskSpan(task);
-  if (!span) return false;
-  const dayStart = day.startOf('day').format('YYYY-MM-DD HH:mm:ss');
-  const dayEnd = day.endOf('day').format('YYYY-MM-DD HH:mm:ss');
-  const start = span.start.format('YYYY-MM-DD HH:mm:ss');
-  const end = span.end.format('YYYY-MM-DD HH:mm:ss');
-  return start <= dayEnd && end >= dayStart;
-}
-
 function tint(hex: string, alpha: number): string {
   const v = hex.replace('#', '');
   const r = parseInt(v.slice(0, 2), 16);
@@ -63,8 +57,12 @@ function tint(hex: string, alpha: number): string {
 export function CalendarPage() {
   const [mode, setMode] = useState<'week' | 'month'>('month');
   const [anchor, setAnchor] = useState(() => dayjs());
-  const [dayModal, setDayModal] = useState<dayjs.Dayjs | null>(null);
+  const [expandedDay, setExpandedDay] = useState<string | null>(null);
   const [taskId, setTaskId] = useState<number | null>(null);
+
+  useEffect(() => {
+    setExpandedDay(null);
+  }, [mode, anchor]);
 
   const weekStart = useMemo(() => startOfWeek(anchor), [anchor]);
   const weekDays = useMemo(
@@ -94,28 +92,51 @@ export function CalendarPage() {
 
   const items = useMemo(() => data?.items ?? [], [data]);
 
-  const workdayFlags = useMemo(() => {
-    const map = new Map<number, boolean>();
-    for (const t of items) map.set(t.id, taskHasWorkday(t));
+  const taskSpans = useMemo(() => {
+    const map = new Map<number, { start: string; end: string; hasWorkday: boolean }>();
+    for (const t of items) {
+      const span = taskSpan(t);
+      if (!span) continue;
+      map.set(t.id, {
+        start: span.start.format('YYYY-MM-DD'),
+        end: span.end.format('YYYY-MM-DD'),
+        hasWorkday: taskHasWorkday(t)
+      });
+    }
     return map;
   }, [items]);
 
-  const showOnDay = (task: TaskListItem, day: dayjs.Dayjs) =>
-    (isWorkday(day) || !workdayFlags.get(task.id)) && overlapsDay(task, day);
+  const dayWorkday = useMemo(() => {
+    const map = new Map<string, boolean>();
+    for (const d of monthCells) map.set(dayKey(d), isWorkday(d));
+    for (const d of weekDays) map.set(dayKey(d), isWorkday(d));
+    return map;
+  }, [monthCells, weekDays]);
 
-  const tasksOfDay = (day: dayjs.Dayjs) => items.filter((t) => showOnDay(t, day));
+  const showOnDay = (task: TaskListItem, key: string) => {
+    const span = taskSpans.get(task.id);
+    if (!span) return false;
+    if (!dayWorkday.get(key) && span.hasWorkday) return false;
+    return span.start <= key && span.end >= key;
+  };
+
+  const tasksOfDay = (day: dayjs.Dayjs) => {
+    const key = dayKey(day);
+    return items.filter((t) => showOnDay(t, key));
+  };
 
   const visibleTasks = useMemo(() => {
     const days =
       mode === 'week' ? weekDays : monthCells.filter((d) => d.month() === anchor.month());
+    const keys = days.map(dayKey);
     const map = new Map<number, TaskListItem>();
-    for (const d of days) {
+    for (const key of keys) {
       for (const t of items) {
-        if (showOnDay(t, d)) map.set(t.id, t);
+        if (showOnDay(t, key)) map.set(t.id, t);
       }
     }
     return [...map.values()];
-  }, [mode, weekDays, monthCells, anchor, items, workdayFlags]);
+  }, [mode, weekDays, monthCells, anchor, items, taskSpans, dayWorkday]);
 
   const categorize = (list: TaskListItem[]) => {
     const done = list.filter(isTaskDone).length;
@@ -132,31 +153,19 @@ export function CalendarPage() {
 
   const visibleStats = useMemo(() => categorize(visibleTasks), [visibleTasks]);
 
-  const dayTasks = useMemo(
-    () => (dayModal ? items.filter((t) => showOnDay(t, dayModal)) : []),
-    [items, dayModal, workdayFlags]
-  );
-  const dayDone = dayTasks.filter(isTaskDone);
-  const dayAttention = dayTasks.filter(
-    (t) => !isTaskDone(t) && (t.overdue || displayMyStatus(t) === 'blocked')
-  );
-  const dayActive = dayTasks.filter(
-    (t) => !isTaskDone(t) && !t.overdue && displayMyStatus(t) !== 'blocked'
-  );
-  const dayIsWorkday = dayModal ? isWorkday(dayModal) : true;
-  const dayBadgeValue = dayModal ? dayBadge(dayModal) : null;
-
   const shift = (dir: -1 | 1) => {
     setAnchor((d) => d.add(dir, mode === 'week' ? 'week' : 'month'));
   };
 
-  const openTask = (id: number) => {
-    setDayModal(null);
-    setTaskId(id);
+  const toggleDay = (day: dayjs.Dayjs) => {
+    const key = dayKey(day);
+    setExpandedDay((prev) => (prev === key ? null : key));
   };
 
-  const renderDayChips = (list: TaskListItem[], limit?: number) => {
-    const shown = limit ? list.slice(0, limit) : list;
+  const renderDayChips = (list: TaskListItem[], day: dayjs.Dayjs) => {
+    const expanded = expandedDay === dayKey(day);
+    const shown = expanded ? list : list.slice(0, DAY_CHIP_LIMIT);
+    const hidden = list.length - shown.length;
     return (
       <>
         {shown.map((t) => {
@@ -186,8 +195,29 @@ export function CalendarPage() {
             </div>
           );
         })}
-        {limit && list.length > limit && (
-          <span className="calendar-more">还有 {list.length - limit} 项</span>
+        {!expanded && hidden > 0 && (
+          <button
+            type="button"
+            className="calendar-more"
+            onClick={(e) => {
+              e.stopPropagation();
+              toggleDay(day);
+            }}
+          >
+            还有 {hidden} 项
+          </button>
+        )}
+        {expanded && list.length > DAY_CHIP_LIMIT && (
+          <button
+            type="button"
+            className="calendar-more"
+            onClick={(e) => {
+              e.stopPropagation();
+              toggleDay(day);
+            }}
+          >
+            收起
+          </button>
         )}
       </>
     );
@@ -292,7 +322,7 @@ export function CalendarPage() {
                         ? ' has-active'
                         : ''
                 }`}
-                onClick={() => setDayModal(day)}
+                onClick={() => toggleDay(day)}
               >
                 <div className="calendar-day-head">
                   <span className="calendar-day-label">
@@ -350,7 +380,7 @@ export function CalendarPage() {
                   {list.length === 0 ? (
                     <div className="calendar-day-empty">{workday ? '无任务' : '休息日'}</div>
                   ) : (
-                    renderDayChips(list)
+                    renderDayChips(list, day)
                   )}
                 </div>
               </div>
@@ -376,7 +406,7 @@ export function CalendarPage() {
                 className={`calendar-month-cell${isToday ? ' today' : ''}${
                   inMonth ? '' : ' other'
                 }${!workday ? ' non-workday' : ''}${badge === '班' ? ' makeup' : ''}`}
-                onClick={() => setDayModal(day)}
+                onClick={() => toggleDay(day)}
               >
                 <div className="calendar-month-date">
                   <span className={`calendar-date-num${isToday ? ' is-today' : ''}`}>
@@ -393,100 +423,17 @@ export function CalendarPage() {
                     )}
                   </span>
                 </div>
-                <div className="calendar-month-chips">{renderDayChips(list, 3)}</div>
+                <div className="calendar-month-chips">{renderDayChips(list, day)}</div>
               </div>
             );
           })}
         </div>
       )}
 
-      <Modal
-        open={!!dayModal}
-        title={
-          dayModal ? (
-            <span>
-              {dayModal.format('YYYY-MM-DD')} {WEEK_LABELS[(dayModal.day() + 6) % 7]} · 当天任务
-              {dayBadgeValue && (
-                <span className={`calendar-day-badge${dayBadgeValue === '班' ? ' makeup' : ''}`}>
-                  {dayBadgeValue}
-                </span>
-              )}
-              <Typography.Text type="secondary" style={{ fontSize: 12.5, marginLeft: 8 }}>
-                共 {dayTasks.length} 个
-              </Typography.Text>
-            </span>
-          ) : (
-            '当天任务'
-          )
-        }
-        footer={null}
-        width={820}
-        onCancel={() => setDayModal(null)}
-      >
-        {dayTasks.length === 0 ? (
-          <Empty
-            image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description={dayIsWorkday ? '当天没有任务' : '休息日，不安排任务'}
-            style={{ padding: '28px 0' }}
-          />
-        ) : (
-          <Space direction="vertical" size={18} style={{ width: '100%' }}>
-            <div>
-              <div className="calendar-group-title">
-                <span className="calendar-group-dot" style={{ background: STATUS_HEX.overdue }} />
-                需关注 · 超期/阻塞（{dayAttention.length}）
-              </div>
-              {dayAttention.length === 0 ? (
-                <Typography.Text type="secondary" style={{ fontSize: 12.5 }}>
-                  无
-                </Typography.Text>
-              ) : (
-                <Space direction="vertical" size={10} style={{ width: '100%', marginTop: 10 }}>
-                  {dayAttention.map((t) => (
-                    <TaskListItemRow key={t.id} task={t} onClick={() => openTask(t.id)} />
-                  ))}
-                </Space>
-              )}
-            </div>
-            <div>
-              <div className="calendar-group-title">
-                <span className="calendar-group-dot" style={{ background: STATUS_HEX.in_progress }} />
-                进行中（{dayActive.length}）
-              </div>
-              {dayActive.length === 0 ? (
-                <Typography.Text type="secondary" style={{ fontSize: 12.5 }}>
-                  无
-                </Typography.Text>
-              ) : (
-                <Space direction="vertical" size={10} style={{ width: '100%', marginTop: 10 }}>
-                  {dayActive.map((t) => (
-                    <TaskListItemRow key={t.id} task={t} onClick={() => openTask(t.id)} />
-                  ))}
-                </Space>
-              )}
-            </div>
-            <div>
-              <div className="calendar-group-title">
-                <span className="calendar-group-dot" style={{ background: STATUS_HEX.done }} />
-                已完成（{dayDone.length}）
-              </div>
-              {dayDone.length === 0 ? (
-                <Typography.Text type="secondary" style={{ fontSize: 12.5 }}>
-                  无
-                </Typography.Text>
-              ) : (
-                <Space direction="vertical" size={10} style={{ width: '100%', marginTop: 10 }}>
-                  {dayDone.map((t) => (
-                    <TaskListItemRow key={t.id} task={t} onClick={() => openTask(t.id)} />
-                  ))}
-                </Space>
-              )}
-            </div>
-          </Space>
-        )}
-      </Modal>
 
-      <TaskDetailDrawer taskId={taskId} open={!!taskId} onClose={() => setTaskId(null)} />
+      {taskId != null && (
+        <TaskDetailDrawer taskId={taskId} open onClose={() => setTaskId(null)} />
+      )}
     </div>
   );
 }

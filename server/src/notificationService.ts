@@ -1,5 +1,6 @@
 import { db, formatDateTime, nowStr } from './db.js';
 import { sendToUsers } from './sse.js';
+import { purgeUserCache } from './responseCache.js';
 import type { NotificationDto, NotificationRow } from './types.js';
 
 export type NotificationType =
@@ -52,6 +53,7 @@ export function createNotification(input: CreateNotificationInput): void {
       now
     );
   if (Number(info.changes) === 0) return;
+  purgeUserCache(input.userId);
   const payload: NotificationDto = {
     id: Number(info.lastInsertRowid),
     type: input.type,

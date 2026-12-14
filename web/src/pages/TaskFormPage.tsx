@@ -75,12 +75,20 @@ export function TaskFormPage() {
           s.dependsOnStageId != null
             ? task.stages.findIndex((x) => x.id === s.dependsOnStageId)
             : -1;
+        const parentIdx =
+          s.parentStageId != null
+            ? task.stages.findIndex((x) => x.id === s.parentStageId)
+            : -1;
         return {
           key: `e_${s.id}`,
           id: s.id,
           name: s.name,
+          note: s.note ?? '',
           dueDate: s.dueDate,
+          startDate: s.startDate,
+          estimatedHours: s.estimatedHours,
           dependsOnIndex: depIdx >= 0 && depIdx < idx ? depIdx : null,
+          parentIndex: parentIdx >= 0 && parentIdx < idx ? parentIdx : null,
           participants: s.participants.map((p) => p.userId)
         };
       }),
@@ -117,8 +125,12 @@ export function TaskFormPage() {
       stages: stages.map((s) => ({
         id: s.id,
         name: s.name.trim(),
+        note: s.note.trim(),
         dueDate: s.dueDate,
+        startDate: s.startDate,
+        estimatedHours: s.estimatedHours,
         dependsOnIndex: s.dependsOnIndex,
+        parentIndex: s.parentIndex,
         participants: s.participants
       })),
       participants: values.participants ?? []
@@ -146,11 +158,12 @@ export function TaskFormPage() {
         type="text"
         icon={<ArrowLeftOutlined />}
         onClick={() => navigate(-1)}
-        style={{ marginBottom: 12 }}
+        style={{ marginBottom: 8 }}
       >
         返回
       </Button>
       <Card
+        styles={{ header: { padding: '12px 16px' }, body: { padding: 16 } }}
         title={
           <Space>
             <span>{isEdit ? '编辑任务' : '发布任务'}</span>
@@ -191,6 +204,12 @@ export function TaskFormPage() {
             <Form.Item name="priority" label="优先级" style={{ minWidth: 260 }}>
               <Radio.Group optionType="button" buttonStyle="solid" options={PRIORITY_OPTIONS} />
             </Form.Item>
+            <Typography.Text type="secondary" style={{ fontSize: 12.5, paddingTop: 30 }}>
+              进度由成员状态与阶段工时自动计算
+            </Typography.Text>
+          </Space>
+
+          <Space size={16} style={{ width: '100%' }} align="start" wrap>
             <Form.Item
               name="startDate"
               label="任务开始时间"
@@ -247,7 +266,7 @@ export function TaskFormPage() {
           <Form.Item
             name="stages"
             label="任务阶段（可选）"
-            extra="每个阶段可单独设置截止时间与参与者；设置「串行依赖」后，当前阶段需等待所选前置阶段完成后才能开始。不设置阶段时，任务参与者按全程参与。"
+            extra="每个阶段可单独设置备注、父阶段、截止时间、工时与参与者；工时留空按工作日×8，父阶段工时为子阶段合计；设置「串行依赖」后，当前阶段需等待所选前置阶段完成后才能开始。不设置阶段时，任务参与者按全程参与。"
           >
             <StageEditor knownUsers={knownUsers} />
           </Form.Item>

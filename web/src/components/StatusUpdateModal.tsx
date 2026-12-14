@@ -12,6 +12,9 @@ export interface StatusTarget {
   stageName: string | null;
   status: MyStatus;
   deadline: string | null;
+  targetUserId?: number;
+  targetName?: string;
+  bulkScope?: 'task' | 'stage';
 }
 
 export function StatusUpdateModal({
@@ -43,6 +46,16 @@ export function StatusUpdateModal({
     }
   }, [open, target]);
 
+  const isBulk = !!target?.bulkScope;
+  const isOtherMember = !isBulk && target?.targetUserId != null;
+  const title = isBulk
+    ? target!.bulkScope === 'task'
+      ? '一键更新任务全员状态'
+      : `一键更新阶段「${target!.stageName ?? ''}」全员状态`
+    : isOtherMember
+      ? `更新「${target!.targetName ?? ''}」的状态`
+      : '更新我的状态';
+
   const submit = async () => {
     if (!target) return;
     if (overdue && !note.trim()) {
@@ -52,8 +65,26 @@ export function StatusUpdateModal({
     setSubmitting(true);
     setError(null);
     try {
-      await api.updateMyStatus(target.taskId, target.stageId, status, note.trim() || undefined);
-      message.success('状态已更新');
+      if (target.bulkScope) {
+        await api.updateBulkStatus(
+          target.taskId,
+          target.bulkScope,
+          target.stageId,
+          status,
+          note.trim() || undefined
+        );
+      } else if (target.targetUserId != null) {
+        await api.updateMemberStatus(
+          target.taskId,
+          target.targetUserId,
+          target.stageId,
+          status,
+          note.trim() || undefined
+        );
+      } else {
+        await api.updateMyStatus(target.taskId, target.stageId, status, note.trim() || undefined);
+      }
+      message.success(isBulk ? '全员状态已更新' : '状态已更新');
       onSuccess();
       onClose();
     } catch (e) {
@@ -71,7 +102,7 @@ export function StatusUpdateModal({
   return (
     <Modal
       open={open}
-      title="更新我的状态"
+      title={title}
       okText="确认修改"
       cancelText="取消"
       onOk={submit}
@@ -84,9 +115,24 @@ export function StatusUpdateModal({
           <div>
             <Typography.Text type="secondary">参与范围：</Typography.Text>
             <Typography.Text strong>
-              {target.stageName ? `阶段「${target.stageName}」` : '全程参与'}
+              {target.bulkScope === 'task'
+                ? '任务全部成员（含各阶段）'
+                : target.stageName
+                  ? `阶段「${target.stageName}」`
+                  : '全程参与'}
             </Typography.Text>
+            {isBulk && (
+              <Typography.Text type="secondary">
+                {target.bulkScope === 'task' ? ' · 将覆盖任务内所有成员状态' : ' · 将覆盖该阶段所有成员状态'}
+              </Typography.Text>
+            )}
           </div>
+          {isOtherMember && (
+            <div>
+              <Typography.Text type="secondary">成员：</Typography.Text>
+              <Typography.Text strong>{target.targetName}</Typography.Text>
+            </div>
+          )}
           {target.deadline && (
             <div>
               <Typography.Text type="secondary">截止时间：</Typography.Text>

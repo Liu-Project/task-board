@@ -1,4 +1,5 @@
 import { Typography } from 'antd';
+import { DeleteOutlined, StopOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import type { TaskListItem } from '../types';
 import { PriorityBadge, PRIORITY_COLORS } from './PriorityTag';
@@ -13,10 +14,14 @@ function fmt(ts: string | null): string {
 
 export function TaskListItemRow({
   task: t,
-  onClick
+  onClick,
+  onRevoke,
+  onDelete
 }: {
   task: TaskListItem;
   onClick?: () => void;
+  onRevoke?: () => void;
+  onDelete?: () => void;
 }) {
   const primary = currentParticipation(t);
   return (
@@ -31,6 +36,34 @@ export function TaskListItemRow({
           <PriorityBadge priority={t.priority} />
           {t.isOwner && <span className="plain-chip">我发布</span>}
           {t.overdue && <span className="plain-chip overdue-tag">已超期</span>}
+          {onRevoke && (
+            <button
+              type="button"
+              className="task-revoke-chip"
+              title="撤销任务"
+              onClick={(e) => {
+                e.stopPropagation();
+                onRevoke();
+              }}
+            >
+              <StopOutlined />
+              撤销
+            </button>
+          )}
+          {onDelete && (
+            <button
+              type="button"
+              className="task-delete-chip"
+              title="删除任务"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDelete();
+              }}
+            >
+              <DeleteOutlined />
+              删除
+            </button>
+          )}
         </div>
         <div className="task-row-meta">
           {primary ? (
@@ -63,6 +96,17 @@ export function TaskListItemRow({
             )}
           </span>
           <span>发布者：{t.owner.displayName}</span>
+          <span>
+            进度：
+            <span
+              style={{
+                fontWeight: 600,
+                color: t.progress >= 100 ? '#52c41a' : undefined
+              }}
+            >
+              {t.progress}%
+            </span>
+          </span>
           {t.stageCount > 0 && (
             <span>
               阶段完成：

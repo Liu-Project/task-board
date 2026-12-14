@@ -1,8 +1,8 @@
 {
   "name": "task-board",
   "private": true,
-  "version": "1.1.0",
-  "description": "轻量级团队任务协作看板：任务/阶段指派、串行依赖、阻塞与超期闭环、四视图与 SSE 实时同步",
+  "version": "1.3.0",
+  "description": "轻量级团队任务协作看板：任务/阶段指派、多级子阶段与进度、Excel 导入导出、串行依赖、阻塞与超期闭环、五视图与 SSE 实时同步",
   "license": "MIT",
   "engines": {
     "node": ">=22"
@@ -12,7 +12,8 @@
     "web"
   ],
   "scripts": {
-    "build": "npm run build -w server && npm run build -w web",
+    "build": "npm run build -w server && npm run build -w web && node scripts/precompress.mjs",
+    "precompress": "node scripts/precompress.mjs",
     "start": "node server/dist/app.js",
     "dev:server": "npm run build -w server && node server/dist/app.js",
     "dev:web": "npm run dev -w web"

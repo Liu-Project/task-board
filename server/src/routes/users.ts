@@ -10,19 +10,24 @@ export async function userRoutes(app: FastifyInstance): Promise<void> {
 
     let rows: UserRow[];
     if (keyword) {
-      const kw = `%${keyword.replace(/[%_\\]/g, (m) => `\\${m}`)}%`;
+      const escaped = keyword.replace(/[%_\\]/g, (m) => `\\${m}`);
+      const kw = `%${escaped}%`;
+      const prefix = `${escaped}%`;
       rows = db
         .prepare(
           `SELECT * FROM users
            WHERE (username LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\')
-           ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END, display_name
-           LIMIT 20`
+           ORDER BY
+             CASE WHEN id = ? THEN 0 ELSE 1 END,
+             CASE WHEN display_name LIKE ? ESCAPE '\\' OR username LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END,
+             display_name
+           LIMIT 500`
         )
-        .all(kw, kw, me) as unknown as UserRow[];
+        .all(kw, kw, me, prefix, prefix) as unknown as UserRow[];
     } else {
       rows = db
         .prepare(
-          `SELECT * FROM users ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END, display_name LIMIT 20`
+          `SELECT * FROM users ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END, display_name LIMIT 500`
         )
         .all(me) as unknown as UserRow[];
     }

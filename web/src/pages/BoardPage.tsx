@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { App, Badge, Empty, Segmented, Skeleton, Tag, Typography } from 'antd';
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { App, Badge, DatePicker, Empty, Segmented, Skeleton, Space, Typography } from 'antd';
 import {
   DndContext,
   DragOverlay,
@@ -15,9 +15,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { api } from '../api';
 import type { MyStatus, TaskListItem } from '../types';
-import { PriorityTag, PRIORITY_COLORS } from '../components/PriorityTag';
+import { PriorityBadge, PRIORITY_COLORS } from '../components/PriorityTag';
 import { AvatarGroup } from '../components/UserAvatar';
-import { TaskDetailDrawer } from '../components/TaskDetailDrawer';
+import { TaskDetailDrawer } from '../components/LazyTaskDetailDrawer';
 import { StatusUpdateModal, type StatusTarget } from '../components/StatusUpdateModal';
 import { currentParticipation, displayMyStatus, STATUS_HEX } from '../taskStatus';
 
@@ -28,50 +28,47 @@ const COLUMNS: { key: MyStatus; label: string; color: string; soft: string }[] =
   { key: 'blocked', label: '阻塞', color: STATUS_HEX.blocked, soft: 'rgba(212,107,0,0.08)' }
 ];
 
-function BoardCard({
+function fmtShort(ts: string | null): string {
+  return ts ? ts.slice(5, 16) : '';
+}
+
+const BoardCard = memo(function BoardCard({
   task,
   dragging,
   onOpen
 }: {
   task: TaskListItem;
   dragging?: boolean;
-  onOpen?: () => void;
+  onOpen?: (id: number) => void;
 }) {
   const primary = currentParticipation(task);
   return (
     <div
       className={`board-card ${dragging ? 'dragging' : ''}`}
       style={{ borderLeftColor: PRIORITY_COLORS[task.priority] }}
-      onClick={onOpen}
+      onClick={() => onOpen?.(task.id)}
     >
       <div className="board-card-title">{task.title}</div>
       <div className="board-card-tags">
-        <PriorityTag priority={task.priority} />
-        {task.overdue && (
-          <Tag className="overdue-tag" style={{ marginInlineEnd: 0 }}>
-            已超期
-          </Tag>
-        )}
-        {primary?.stageName && (
-          <Tag color="cyan" style={{ marginInlineEnd: 0 }}>
-            {primary.stageName}
-          </Tag>
-        )}
+        <PriorityBadge priority={task.priority} />
+        <span className={`status-badge ${task.progress >= 100 ? 'done' : 'in_progress'}`}>
+          {task.progress}%
+        </span>
+        {task.overdue && <span className="plain-chip overdue-tag">已超期</span>}
+        {primary?.stageName && <span className="plain-chip">{primary.stageName}</span>}
         {task.myParticipations.length > 1 && (
-          <Tag style={{ marginInlineEnd: 0 }}>+{task.myParticipations.length - 1} 阶段</Tag>
+          <span className="plain-chip">+{task.myParticipations.length - 1} 阶段</span>
         )}
       </div>
       <div className="board-card-meta">
         <span>
           {task.startDate
-            ? `${dayjs(task.startDate).format('MM-DD')} ~ ${
-                task.dueDate ? dayjs(task.dueDate).format('MM-DD HH:mm') : '不限'
-              }`
+            ? `${task.startDate.slice(5, 10)} ~ ${task.dueDate ? fmtShort(task.dueDate) : '不限'}`
             : task.dueDate
-              ? `截止 ${dayjs(task.dueDate).format('MM-DD HH:mm')}`
+              ? `截止 ${fmtShort(task.dueDate)}`
               : '未设时间'}
         </span>
-        {primary && <span>更新 {dayjs(primary.statusChangedAt).format('MM-DD HH:mm')}</span>}
+        {primary && <span>更新 {fmtShort(primary.statusChangedAt)}</span>}
       </div>
       <div
         style={{
@@ -90,9 +87,9 @@ function BoardCard({
       </div>
     </div>
   );
-}
+});
 
-function DraggableCard({ task, onOpen }: { task: TaskListItem; onOpen: () => void }) {
+function DraggableCard({ task, onOpen }: { task: TaskListItem; onOpen: (id: number) => void }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: task.id,
     data: { task }
@@ -104,7 +101,7 @@ function DraggableCard({ task, onOpen }: { task: TaskListItem; onOpen: () => voi
   );
 }
 
-function StaticCard({ task, onOpen }: { task: TaskListItem; onOpen: () => void }) {
+function StaticCard({ task, onOpen }: { task: TaskListItem; onOpen: (id: number) => void }) {
   return <BoardCard task={task} onOpen={onOpen} />;
 }
 
@@ -147,9 +144,9 @@ function BoardColumn({
         ) : (
           tasks.map((t) =>
             t.myParticipations.length > 0 ? (
-              <DraggableCard key={t.id} task={t} onOpen={() => onOpen(t.id)} />
+              <DraggableCard key={t.id} task={t} onOpen={onOpen} />
             ) : (
-              <StaticCard key={t.id} task={t} onOpen={() => onOpen(t.id)} />
+              <StaticCard key={t.id} task={t} onOpen={onOpen} />
             )
           )
         )}
@@ -162,6 +159,7 @@ export function BoardPage() {
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const [scope, setScope] = useState<'participant' | 'owner' | 'all'>('participant');
+  const [month, setMonth] = useState<dayjs.Dayjs | null>(null);
   const [taskId, setTaskId] = useState<number | null>(null);
   const [activeTask, setActiveTask] = useState<TaskListItem | null>(null);
   const [statusTarget, setStatusTarget] = useState<StatusTarget | null>(null);
@@ -178,8 +176,14 @@ export function BoardPage() {
   }, [isAdmin]);
 
   const { data, isLoading } = useQuery({
-    queryKey: ['tasks', 'board'],
-    queryFn: () => api.listTasks({ page: 1, pageSize: 100 })
+    queryKey: ['tasks', 'board', month ? month.format('YYYY-MM') : 'all'],
+    queryFn: () =>
+      api.listTasks({
+        page: 1,
+        pageSize: 100,
+        from: month ? month.startOf('month').format('YYYY-MM-DD HH:mm:ss') : undefined,
+        to: month ? month.endOf('month').format('YYYY-MM-DD HH:mm:ss') : undefined
+      })
   });
 
   const items = useMemo(() => {
@@ -260,20 +264,30 @@ export function BoardPage() {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          marginBottom: 16,
+          marginBottom: 10,
           flexWrap: 'wrap',
           gap: 10
         }}
       >
-        <Segmented
-          value={scope}
-          onChange={(v) => setScope(v as typeof scope)}
-          options={[
-            { label: '我参与的', value: 'participant' },
-            { label: '我发布的', value: 'owner' },
-            { label: '全部任务', value: 'all' }
-          ]}
-        />
+        <Space size={10} wrap>
+          <Segmented
+            value={scope}
+            onChange={(v) => setScope(v as typeof scope)}
+            options={[
+              { label: '我参与的', value: 'participant' },
+              { label: '我发布的', value: 'owner' },
+              { label: '全部任务', value: 'all' }
+            ]}
+          />
+          <DatePicker
+            picker="month"
+            allowClear
+            value={month}
+            onChange={(d) => setMonth(d)}
+            placeholder="全部月份"
+            style={{ width: 130 }}
+          />
+        </Space>
         <Typography.Text type="secondary" style={{ fontSize: 12.5 }}>
           拖拽卡片到其他列即可更新「我的状态」；超期任务会要求填写超期原因
         </Typography.Text>
@@ -314,7 +328,9 @@ export function BoardPage() {
         </DndContext>
       )}
 
-      <TaskDetailDrawer taskId={taskId} open={!!taskId} onClose={() => setTaskId(null)} />
+      {taskId != null && (
+        <TaskDetailDrawer taskId={taskId} open onClose={() => setTaskId(null)} />
+      )}
       <StatusUpdateModal
         open={!!statusTarget}
         target={statusTarget}

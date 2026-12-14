@@ -1,12 +1,19 @@
 import type { FastifyInstance } from 'fastify';
 import { db, nowStr } from '../db.js';
-import { AppError } from '../types.js';
+import { AppError, type ApiUser } from '../types.js';
+import { cachedJson } from '../responseCache.js';
 
 interface GroupRow {
   id: number;
   name: string;
+  leader_id: number | null;
+  sort_order: number;
   created_by: number;
   created_at: string;
+  leader_user_id: number | null;
+  leader_username: string | null;
+  leader_display_name: string | null;
+  leader_avatar_color: string | null;
 }
 
 interface GroupMemberRow {
@@ -20,12 +27,26 @@ interface GroupMemberRow {
 interface GroupDto {
   id: number;
   name: string;
+  leaderId: number | null;
+  leader: ApiUser | null;
+  sortOrder: number;
   createdBy: number;
-  members: { id: number; username: string; displayName: string; avatarColor: string }[];
+  members: ApiUser[];
 }
 
 function loadGroups(): GroupDto[] {
-  const groups = db.prepare('SELECT * FROM groups ORDER BY name').all() as unknown as GroupRow[];
+  const groups = db
+    .prepare(
+      `SELECT g.*,
+              u.id AS leader_user_id,
+              u.username AS leader_username,
+              u.display_name AS leader_display_name,
+              u.avatar_color AS leader_avatar_color
+       FROM groups g
+       LEFT JOIN users u ON u.id = g.leader_id
+       ORDER BY g.sort_order, g.id`
+    )
+    .all() as unknown as GroupRow[];
   const members = db
     .prepare(
       `SELECT gm.group_id, u.id, u.username, u.display_name, u.avatar_color
@@ -40,11 +61,32 @@ function loadGroups(): GroupDto[] {
     list.push(m);
     byGroup.set(m.group_id, list);
   }
+  const sortMembers = (list: GroupMemberRow[], leaderId: number | null): GroupMemberRow[] => {
+    const arr = [...list].sort((a, b) =>
+      a.display_name.localeCompare(b.display_name, 'zh-Hans-CN')
+    );
+    if (leaderId != null) {
+      const idx = arr.findIndex((m) => m.id === leaderId);
+      if (idx > 0) arr.unshift(arr.splice(idx, 1)[0]);
+    }
+    return arr;
+  };
   return groups.map((g) => ({
     id: g.id,
     name: g.name,
+    leaderId: g.leader_id,
+    leader:
+      g.leader_user_id != null
+        ? {
+            id: g.leader_user_id,
+            username: g.leader_username ?? '',
+            displayName: g.leader_display_name ?? '',
+            avatarColor: g.leader_avatar_color ?? '#4F46E5'
+          }
+        : null,
+    sortOrder: g.sort_order,
     createdBy: g.created_by,
-    members: (byGroup.get(g.id) ?? []).map((m) => ({
+    members: sortMembers(byGroup.get(g.id) ?? [], g.leader_id).map((m) => ({
       id: m.id,
       username: m.username,
       displayName: m.display_name,
@@ -65,16 +107,29 @@ function parseMemberIds(input: unknown): number[] {
   return ids;
 }
 
+function parseLeaderId(input: unknown): number | null {
+  if (input === null || input === undefined || input === '') return null;
+  const id = Number(input);
+  if (!Number.isInteger(id) || id <= 0) throw new AppError(400, '负责人不合法');
+  const found = db.prepare('SELECT 1 FROM users WHERE id = ?').get(id);
+  if (!found) throw new AppError(400, '负责人不存在');
+  return id;
+}
+
+/** 负责人自动纳入成员名单，并排在最前 */
+function withLeader(memberIds: number[], leaderId: number | null): number[] {
+  if (leaderId == null) return memberIds;
+  return [leaderId, ...memberIds.filter((id) => id !== leaderId)];
+}
+
 function canManage(group: GroupRow, userId: number, role: string): boolean {
-  return group.created_by === userId || role === 'admin';
+  return role === 'admin' || group.leader_id === userId;
 }
 
 export async function groupRoutes(app: FastifyInstance): Promise<void> {
-  app.get('/api/groups', { onRequest: [app.authenticate] }, async () => ({
-    code: 0,
-    message: 'ok',
-    data: loadGroups()
-  }));
+  app.get('/api/groups', { onRequest: [app.authenticate] }, async (request, reply) =>
+    cachedJson(request, reply, 'groups', () => loadGroups())
+  );
 
   app.post('/api/groups', { onRequest: [app.authenticate] }, async (request) => {
     const body = (request.body ?? {}) as Record<string, unknown>;
@@ -82,13 +137,21 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
     if (!name || name.length > 32) throw new AppError(400, '群组名称需为 1-32 个字符');
     const exists = db.prepare('SELECT 1 FROM groups WHERE name = ?').get(name);
     if (exists) throw new AppError(409, '群组名称已存在');
-    const memberIds = parseMemberIds(body.memberIds ?? []);
+    const leaderId = parseLeaderId(body.leaderId) ?? request.currentUser.id;
+    const memberIds = withLeader(parseMemberIds(body.memberIds ?? []), leaderId);
     const now = nowStr();
+    const maxSort = (
+      db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS n FROM groups').get() as { n: number }
+    ).n;
     const info = db
-      .prepare('INSERT INTO groups (name, created_by, created_at) VALUES (?, ?, ?)')
-      .run(name, request.currentUser.id, now);
+      .prepare(
+        'INSERT INTO groups (name, leader_id, sort_order, created_by, created_at) VALUES (?, ?, ?, ?, ?)'
+      )
+      .run(name, leaderId, maxSort + 1, request.currentUser.id, now);
     const groupId = Number(info.lastInsertRowid);
-    const insertMember = db.prepare('INSERT INTO group_members (group_id, user_id) VALUES (?, ?)');
+    const insertMember = db.prepare(
+      'INSERT INTO group_members (group_id, user_id) VALUES (?, ?)'
+    );
     for (const uid of memberIds) insertMember.run(groupId, uid);
     return { code: 0, message: 'ok', data: loadGroups().find((g) => g.id === groupId) ?? null };
   });
@@ -100,7 +163,7 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
       | undefined;
     if (!group) throw new AppError(404, '群组不存在');
     if (!canManage(group, request.currentUser.id, request.currentUser.role)) {
-      throw new AppError(403, '只有创建者可以修改群组');
+      throw new AppError(403, '只有管理员或群组负责人可以修改群组');
     }
     const body = (request.body ?? {}) as Record<string, unknown>;
     if (body.name !== undefined) {
@@ -110,10 +173,22 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
       if (dup) throw new AppError(409, '群组名称已存在');
       db.prepare('UPDATE groups SET name = ? WHERE id = ?').run(name, id);
     }
-    if (body.memberIds !== undefined) {
-      const memberIds = parseMemberIds(body.memberIds);
+    const leaderId = body.leaderId !== undefined ? parseLeaderId(body.leaderId) : group.leader_id;
+    if (body.leaderId !== undefined) {
+      db.prepare('UPDATE groups SET leader_id = ? WHERE id = ?').run(leaderId, id);
+    }
+    if (body.memberIds !== undefined || body.leaderId !== undefined) {
+      const current = (
+        db.prepare('SELECT user_id FROM group_members WHERE group_id = ?').all(id) as {
+          user_id: number;
+        }[]
+      ).map((r) => r.user_id);
+      const raw = body.memberIds !== undefined ? parseMemberIds(body.memberIds) : current;
+      const memberIds = withLeader(raw, leaderId);
       db.prepare('DELETE FROM group_members WHERE group_id = ?').run(id);
-      const insertMember = db.prepare('INSERT INTO group_members (group_id, user_id) VALUES (?, ?)');
+      const insertMember = db.prepare(
+        'INSERT INTO group_members (group_id, user_id) VALUES (?, ?)'
+      );
       for (const uid of memberIds) insertMember.run(id, uid);
     }
     return { code: 0, message: 'ok', data: loadGroups().find((g) => g.id === id) ?? null };
@@ -126,7 +201,7 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
       | undefined;
     if (!group) throw new AppError(404, '群组不存在');
     if (!canManage(group, request.currentUser.id, request.currentUser.role)) {
-      throw new AppError(403, '只有创建者可以删除群组');
+      throw new AppError(403, '只有管理员或群组负责人可以删除群组');
     }
     db.prepare('DELETE FROM groups WHERE id = ?').run(id);
     return { code: 0, message: 'ok', data: null };

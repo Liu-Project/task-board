@@ -11,6 +11,7 @@ import cookie from '@fastify/cookie';
 import jwt from '@fastify/jwt';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
+import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import { config } from './config.js';
 import { db } from './db.js';
@@ -23,6 +24,8 @@ import { eventRoutes } from './routes/events.js';
 import { notificationRoutes } from './routes/notifications.js';
 import { startHeartbeat } from './sse.js';
 import { startReminderLoop } from './notificationService.js';
+import { clearResponseCache, purgeUserCache } from './responseCache.js';
+import { migrateRulesV2 } from './rulesMigration.js';
 
 interface JwtPayload {
   sub: number;
@@ -47,6 +50,7 @@ declare module '@fastify/jwt' {
 }
 
 export async function buildApp(): Promise<FastifyInstance> {
+  migrateRulesV2();
   const app = Fastify({
     logger: { level: process.env.LOG_LEVEL ?? 'info' },
     logController: new LogController({ disableRequestLogging: true }),
@@ -60,6 +64,9 @@ export async function buildApp(): Promise<FastifyInstance> {
     cookie: { cookieName: config.cookieName, signed: false }
   });
   await app.register(helmet, { contentSecurityPolicy: false });
+  await app.register(multipart, {
+    limits: { fileSize: 10 * 1024 * 1024, files: 1 }
+  });
   await app.register(rateLimit, {
     max: 300,
     timeWindow: '1 minute',
@@ -80,12 +87,37 @@ export async function buildApp(): Promise<FastifyInstance> {
     request.currentUser = user;
   });
 
+  // 写入后立即失效相关 GET 响应缓存：本人立刻可见；其他用户最多等 TTL（1s）。
+  app.addHook('onResponse', (request) => {
+    if (request.method === 'GET' || request.method === 'HEAD') return;
+    const url = request.raw.url ?? '';
+    if (url.startsWith('/api/groups')) {
+      clearResponseCache();
+      return;
+    }
+    if (url.startsWith('/api/tasks') || url.startsWith('/api/notifications')) {
+      // 撤销/重发布/删除/导入会改变任务的可见范围，需让所有用户的缓存立即失效
+      if (
+        (request.method === 'DELETE' && /\/api\/tasks\/\d+$/.test(url)) ||
+        url.startsWith('/api/tasks/import') ||
+        /\/api\/tasks\/\d+\/(revoke|republish)$/.test(url)
+      ) {
+        clearResponseCache();
+        return;
+      }
+      const uid = (request as unknown as { currentUser?: UserRow }).currentUser?.id;
+      if (uid != null) purgeUserCache(uid);
+    }
+  });
+
   app.setErrorHandler((err, request, reply) => {
     if (err instanceof AppError) {
       return reply.status(err.statusCode).send({
         code: err.statusCode,
         message: err.message,
-        data: err.errorCode ? { errorCode: err.errorCode } : null
+        data: err.errorCode
+          ? { errorCode: err.errorCode, ...(err.details ?? {}) }
+          : (err.details ?? null)
       });
     }
     const statusCode = (err as { statusCode?: number }).statusCode;
@@ -126,7 +158,9 @@ export async function buildApp(): Promise<FastifyInstance> {
     await app.register(fastifyStatic, {
       root: config.webDist,
       prefix: '/taskBoard/',
-      maxAge: '7d',
+      maxAge: '365d',
+      immutable: true,
+      preCompressed: true,
       setHeaders(reply, filePath) {
         if (filePath.endsWith('index.html')) {
           reply.header('Cache-Control', 'no-cache');

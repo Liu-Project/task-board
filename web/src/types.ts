@@ -8,6 +8,9 @@ export interface ApiUser {
 export interface ApiGroup {
   id: number;
   name: string;
+  leaderId: number | null;
+  leader: ApiUser | null;
+  sortOrder: number;
   createdBy: number;
   members: ApiUser[];
 }
@@ -46,28 +49,53 @@ export interface Participant {
   overdueReason: string | null;
   overdue: boolean;
   isMe: boolean;
+  autoCompleted: boolean;
   blockedByDependency: boolean;
 }
 
 export interface Stage {
   id: number;
   name: string;
+  note: string;
   sortOrder: number;
   status: StageStatus;
   dueDate: string | null;
+  startDate: string | null;
+  progress: number;
+  wbs: string | null;
+  estimatedHours: number | null;
+  totalHours: number;
   overdue: boolean;
+  isParent: boolean;
+  isMilestone: boolean;
+  canManage: boolean;
+  canEditInfo: boolean;
+  canEditParticipants: boolean;
+  canAddChild: boolean;
+  canDelete: boolean;
+  canForceComplete: boolean;
+  canMarkMilestone: boolean;
+  canBulkStatus: boolean;
   dependsOnStageId: number | null;
   dependsOnStageName: string | null;
+  parentStageId: number | null;
+  parentStageName: string | null;
   participants: Participant[];
 }
 
 export interface StageSummary {
   id: number;
   name: string;
+  note: string;
   sortOrder: number;
   status: StageStatus;
   dueDate: string | null;
+  startDate: string | null;
+  progress: number;
+  wbs: string | null;
   dependsOnStageId: number | null;
+  parentStageId: number | null;
+  participants: ApiUser[];
 }
 
 export interface TaskDependencyRef {
@@ -86,6 +114,10 @@ export interface TaskListItem {
   owner: ApiUser;
   startDate: string | null;
   dueDate: string | null;
+  progress: number;
+  progressDoneHours: number;
+  progressTotalHours: number;
+  wbs: string | null;
   overdue: boolean;
   createdAt: string;
   updatedAt: string;
@@ -98,10 +130,15 @@ export interface TaskListItem {
   stageDoneCount: number;
   participantCount: number;
   participants: ApiUser[];
+  taskParticipants: ApiUser[];
   stages?: StageSummary[];
 }
 
 export interface TaskDetail extends TaskListItem {
+  canManage: boolean;
+  canForceComplete: boolean;
+  canMarkComplete: boolean;
+  canBulkStatus: boolean;
   stages: Stage[];
   participations: Participant[];
 }
@@ -136,6 +173,23 @@ export interface TaskStats {
   overdue: number;
 }
 
+export interface MonthlyStat {
+  month: string;
+  label: string;
+  created: number;
+  completed: number;
+  onTime: number;
+  overdueDone: number;
+  dueTotal: number;
+  dueDone: number;
+}
+
+export interface MonthlyStats {
+  scope: 'me' | 'all';
+  previous: MonthlyStat;
+  current: MonthlyStat;
+}
+
 export interface Notification {
   id: number;
   type: string;
@@ -158,8 +212,12 @@ export interface NotificationList {
 export interface StageInput {
   id?: number;
   name: string;
+  note?: string;
   dueDate?: string | null;
+  startDate?: string | null;
+  estimatedHours?: number | null;
   dependsOnIndex?: number | null;
+  parentIndex?: number | null;
   participants: number[];
 }
 
@@ -172,4 +230,49 @@ export interface TaskInput {
   dependsOnTaskId?: number | null;
   stages: StageInput[];
   participants: number[];
+}
+
+export interface StageCreateInput {
+  name: string;
+  note?: string;
+  dueDate?: string | null;
+  startDate?: string | null;
+  estimatedHours?: number | null;
+  dependsOnStageId?: number | null;
+  parentStageId?: number | null;
+  participants?: number[];
+}
+
+export interface StageUpdateInput {
+  name?: string;
+  note?: string | null;
+  dueDate?: string | null;
+  startDate?: string | null;
+  estimatedHours?: number | null;
+  dependsOnStageId?: number | null;
+  participants?: number[];
+}
+
+export interface ForceDependency {
+  type: 'task' | 'stage';
+  id: number;
+  title?: string;
+  name?: string;
+  status: string;
+  fromStage?: string;
+}
+
+export interface TaskImportSkippedRow {
+  row: number;
+  task: string;
+  reason: string;
+}
+
+export interface TaskImportResult {
+  addedTasks: number;
+  addedStages: number;
+  skipped: TaskImportSkippedRow[];
+  unmatchedOwners: string[];
+  warnings: string[];
+  taskIds: number[];
 }

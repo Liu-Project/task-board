@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { App, Empty, Modal, Segmented, Skeleton, Space, Typography } from 'antd';
+import { App, DatePicker, Empty, Modal, Segmented, Skeleton, Space, Typography } from 'antd';
 import {
   CheckCircleOutlined,
   ClockCircleOutlined,
@@ -7,12 +7,12 @@ import {
   StopOutlined,
   SyncOutlined
 } from '@ant-design/icons';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { api } from '../api';
 import type { TaskListItem } from '../types';
 import { TaskListItemRow } from '../components/TaskListItemRow';
-import { TaskDetailDrawer } from '../components/TaskDetailDrawer';
+import { TaskDetailDrawer } from '../components/LazyTaskDetailDrawer';
 import { displayMyStatus, isTaskDone } from '../taskStatus';
 
 const STAT_META = [
@@ -56,17 +56,50 @@ const STAT_META = [
 type StatKey = (typeof STAT_META)[number]['key'];
 
 export function DashboardPage() {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
+  const queryClient = useQueryClient();
   const [role, setRole] = useState<'all' | 'owner' | 'participant'>('all');
+  const [month, setMonth] = useState<dayjs.Dayjs | null>(null);
   const [taskId, setTaskId] = useState<number | null>(null);
   const [statKey, setStatKey] = useState<StatKey | null>(null);
 
   const { data: me } = useQuery({ queryKey: ['me'], queryFn: api.me, staleTime: 60000 });
   const isAdmin = me?.role === 'admin';
 
+  const monthFrom = month
+    ? month.startOf('month').format('YYYY-MM-DD HH:mm:ss')
+    : undefined;
+  const monthTo = month ? month.endOf('month').format('YYYY-MM-DD HH:mm:ss') : undefined;
+  const monthKey = month ? month.format('YYYY-MM') : 'all';
+
   const { data, isLoading, error } = useQuery({
-    queryKey: ['tasks', 'dashboard', role],
-    queryFn: () => api.listTasks({ role, page: 1, pageSize: 100 })
+    queryKey: ['tasks', 'dashboard', role, monthKey],
+    queryFn: () =>
+      api.listTasks({
+        role,
+        page: 1,
+        pageSize: 100,
+        from: monthFrom,
+        to: monthTo
+      })
+  });
+
+  const { data: roleCounts } = useQuery({
+    queryKey: ['tasks', 'dashboard', 'counts', monthKey],
+    queryFn: async () => {
+      const [all, owner, participant] = await Promise.all([
+        api.listTasks({ role: 'all', page: 1, pageSize: 1, from: monthFrom, to: monthTo }),
+        api.listTasks({ role: 'owner', page: 1, pageSize: 1, from: monthFrom, to: monthTo }),
+        api.listTasks({
+          role: 'participant',
+          page: 1,
+          pageSize: 1,
+          from: monthFrom,
+          to: monthTo
+        })
+      ]);
+      return { all: all.total, owner: owner.total, participant: participant.total };
+    }
   });
 
   const { data: adminStats } = useQuery({
@@ -151,14 +184,67 @@ export function DashboardPage() {
     setTaskId(id);
   };
 
+  const confirmDelete = (task: TaskListItem) => {
+    modal.confirm({
+      title: `删除任务「${task.title}」？`,
+      content: '删除后不可恢复，参与者也将不再看到该任务。',
+      okText: '确认删除',
+      okButtonProps: { danger: true },
+      cancelText: '取消',
+      onOk: async () => {
+        try {
+          await api.deleteTask(task.id);
+          message.success('任务已删除');
+          queryClient.invalidateQueries({ queryKey: ['tasks'] });
+          queryClient.invalidateQueries({ queryKey: ['task'] });
+          queryClient.invalidateQueries({ queryKey: ['history'] });
+        } catch (e) {
+          message.error((e as Error).message);
+          throw e;
+        }
+      }
+    });
+  };
+
+  const confirmRevoke = (task: TaskListItem) => {
+    modal.confirm({
+      title: `撤销任务「${task.title}」？`,
+      content: '撤销后，参与者将不再看到该任务；你仍可在「已撤销任务」中重新发布。',
+      okText: '确认撤销',
+      cancelText: '取消',
+      onOk: async () => {
+        try {
+          await api.revokeTask(task.id);
+          message.success('任务已撤销');
+          queryClient.invalidateQueries({ queryKey: ['tasks'] });
+          queryClient.invalidateQueries({ queryKey: ['task'] });
+          queryClient.invalidateQueries({ queryKey: ['revoked'] });
+          queryClient.invalidateQueries({ queryKey: ['history'] });
+        } catch (e) {
+          message.error((e as Error).message);
+          throw e;
+        }
+      }
+    });
+  };
+
+  const canManageTask = (t: TaskListItem) => (isAdmin || t.isOwner) && t.status !== 'revoked';
+
+  const roleLabel = (text: string, count?: number) => (
+    <span className="seg-count-label">
+      {text}
+      {count != null && <span className="seg-count-badge">{count}</span>}
+    </span>
+  );
+
   return (
     <div>
       <div
         style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
-          gap: 16,
-          marginBottom: 22
+          gap: 12,
+          marginBottom: 14
         }}
       >
         {STAT_META.map((s) => (
@@ -188,7 +274,7 @@ export function DashboardPage() {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          marginBottom: 14,
+          marginBottom: 10,
           flexWrap: 'wrap',
           gap: 10
         }}
@@ -196,15 +282,25 @@ export function DashboardPage() {
         <Typography.Title level={5} style={{ margin: 0 }}>
           {isAdmin ? '全部任务' : '我的任务'}
         </Typography.Title>
-        <Segmented
-          value={role}
-          onChange={(v) => setRole(v as typeof role)}
-          options={[
-            { label: '全部', value: 'all' },
-            { label: '我发布的', value: 'owner' },
-            { label: '我参与的', value: 'participant' }
-          ]}
-        />
+        <Space size={10} wrap>
+          <Segmented
+            value={role}
+            onChange={(v) => setRole(v as typeof role)}
+            options={[
+              { label: roleLabel('全部', roleCounts?.all), value: 'all' },
+              { label: roleLabel('我发布的', roleCounts?.owner), value: 'owner' },
+              { label: roleLabel('我参与的', roleCounts?.participant), value: 'participant' }
+            ]}
+          />
+          <DatePicker
+            picker="month"
+            allowClear
+            value={month}
+            onChange={(d) => setMonth(d)}
+            placeholder="全部月份"
+            style={{ width: 130 }}
+          />
+        </Space>
       </div>
 
       {isLoading ? (
@@ -216,7 +312,13 @@ export function DashboardPage() {
       ) : (
         <Space direction="vertical" size={12} style={{ width: '100%' }} className="task-list">
           {items.map((t: TaskListItem) => (
-            <TaskListItemRow key={t.id} task={t} onClick={() => setTaskId(t.id)} />
+            <TaskListItemRow
+              key={t.id}
+              task={t}
+              onClick={() => setTaskId(t.id)}
+              onRevoke={canManageTask(t) ? () => confirmRevoke(t) : undefined}
+              onDelete={canManageTask(t) ? () => confirmDelete(t) : undefined}
+            />
           ))}
         </Space>
       )}
@@ -245,13 +347,21 @@ export function DashboardPage() {
         ) : (
           <Space direction="vertical" size={10} style={{ width: '100%' }} className="task-list">
             {statItems.map((t) => (
-              <TaskListItemRow key={t.id} task={t} onClick={() => openTask(t.id)} />
+              <TaskListItemRow
+                key={t.id}
+                task={t}
+                onClick={() => openTask(t.id)}
+                onRevoke={canManageTask(t) ? () => confirmRevoke(t) : undefined}
+                onDelete={canManageTask(t) ? () => confirmDelete(t) : undefined}
+              />
             ))}
           </Space>
         )}
       </Modal>
 
-      <TaskDetailDrawer taskId={taskId} open={!!taskId} onClose={() => setTaskId(null)} />
+      {taskId != null && (
+        <TaskDetailDrawer taskId={taskId} open onClose={() => setTaskId(null)} />
+      )}
     </div>
   );
 }

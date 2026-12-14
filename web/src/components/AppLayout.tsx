@@ -1,26 +1,28 @@
-import { useEffect, useState } from 'react';
+import { startTransition, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { App, Avatar, Badge, Button, Dropdown, Layout, Menu, Popover, Space, Tooltip } from 'antd';
+import { App, Avatar, Badge, Button, Dropdown, Layout, Menu, Popover, Space, Spin, Tooltip } from 'antd';
 import {
   AppstoreOutlined,
   BarChartOutlined,
   BellOutlined,
   CalendarOutlined,
   DashboardOutlined,
+  FundOutlined,
   LogoutOutlined,
   MoonOutlined,
   PlusOutlined,
   ProjectFilled,
   ReloadOutlined,
   SunOutlined,
+  TeamOutlined,
   UserOutlined
 } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import type { Notification } from '../types';
 import { useUiStore } from '../store';
-import { TaskDetailDrawer } from './TaskDetailDrawer';
-import { displayMyStatus } from '../taskStatus';
+import { prefetchPage } from '../pageLoaders';
+import { preloadTaskDetailDrawer, TaskDetailDrawer } from './LazyTaskDetailDrawer';
 
 const { Sider, Header, Content } = Layout;
 
@@ -29,8 +31,10 @@ const TITLES: Record<string, string> = {
   '/board': '任务看板',
   '/calendar': '任务日历',
   '/gantt': '甘特图',
+  '/monthly': '月度统计',
   '/tasks/new': '发布任务',
   '/revoked': '已撤销任务',
+  '/groups': '群组管理',
   '/profile': '个人中心'
 };
 
@@ -41,6 +45,7 @@ function useSse() {
 
   useEffect(() => {
     let es: EventSource | null = null;
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
     setLiveStatus('connecting');
     try {
       es = new EventSource('/api/events');
@@ -50,11 +55,17 @@ function useSse() {
     }
     es.onopen = () => setLiveStatus('live');
     es.onerror = () => setLiveStatus('connecting');
+    // 服务端 GET 响应有 1s 短缓存：延迟到缓存过期后再刷新，既保证最终一致，又避免事件风暴下的重复重算
     const handler = () => {
-      queryClient.invalidateQueries({ queryKey: ['tasks'] });
-      queryClient.invalidateQueries({ queryKey: ['revoked'] });
-      queryClient.invalidateQueries({ queryKey: ['task'] });
-      queryClient.invalidateQueries({ queryKey: ['history'] });
+      if (refreshTimer) clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => {
+        refreshTimer = null;
+        queryClient.invalidateQueries({ queryKey: ['tasks'] });
+        queryClient.invalidateQueries({ queryKey: ['badge'] });
+        queryClient.invalidateQueries({ queryKey: ['revoked'] });
+        queryClient.invalidateQueries({ queryKey: ['task'] });
+        queryClient.invalidateQueries({ queryKey: ['history'] });
+      }, 1200);
     };
     const notificationHandler = (event: Event) => {
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
@@ -79,12 +90,14 @@ function useSse() {
       'task.revoked',
       'task.republished',
       'task.deleted',
-      'status.changed'
+      'status.changed',
+      'progress.changed'
     ];
     for (const name of events) es.addEventListener(name, handler);
     es.addEventListener('notification', notificationHandler);
     return () => {
       es?.close();
+      if (refreshTimer) clearTimeout(refreshTimer);
       setLiveStatus('offline');
     };
   }, [queryClient, setLiveStatus, notification]);
@@ -100,10 +113,15 @@ export function AppLayout() {
 
   useSse();
 
+  useEffect(() => {
+    const timer = window.setTimeout(preloadTaskDetailDrawer, 2500);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   const { data: me } = useQuery({ queryKey: ['me'], queryFn: api.me, staleTime: 60000 });
   const { data: badgeData } = useQuery({
-    queryKey: ['tasks', 'badge'],
-    queryFn: () => api.listTasks({ page: 1, pageSize: 100 }),
+    queryKey: ['badge'],
+    queryFn: api.getBadgeCount,
     staleTime: 30000
   });
 
@@ -131,30 +149,91 @@ export function AppLayout() {
     if (n.taskId) setNotifTaskId(n.taskId);
   };
 
-  const pendingCount =
-    badgeData?.items.filter((t) => {
-      if (me?.role === 'admin') return t.status === 'todo';
-      const st = displayMyStatus(t);
-      return st === 'pending' || st === 'blocked';
-    }).length ?? 0;
+  const pendingCount = badgeData?.pending ?? 0;
 
   const menuItems = [
     {
       key: '/',
       icon: <DashboardOutlined />,
       label: (
-        <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <span
+          style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}
+          onMouseEnter={() => prefetchPage('/')}
+          onFocus={() => prefetchPage('/')}
+        >
           工作台
           {pendingCount > 0 && <Badge count={pendingCount} size="small" color="#4F46E5" />}
         </span>
       )
     },
-    { key: '/board', icon: <AppstoreOutlined />, label: '看板' },
-    { key: '/calendar', icon: <CalendarOutlined />, label: '日历' },
-    { key: '/gantt', icon: <BarChartOutlined />, label: '甘特图' },
-    { key: '/tasks/new', icon: <PlusOutlined />, label: '发布任务' },
-    { key: '/revoked', icon: <ReloadOutlined />, label: '已撤销' },
-    { key: '/profile', icon: <UserOutlined />, label: '个人中心' }
+    {
+      key: '/board',
+      icon: <AppstoreOutlined />,
+      label: <span onMouseEnter={() => prefetchPage('/board')} onFocus={() => prefetchPage('/board')}>看板</span>
+    },
+    {
+      key: '/calendar',
+      icon: <CalendarOutlined />,
+      label: (
+        <span onMouseEnter={() => prefetchPage('/calendar')} onFocus={() => prefetchPage('/calendar')}>
+          日历
+        </span>
+      )
+    },
+    {
+      key: '/gantt',
+      icon: <BarChartOutlined />,
+      label: (
+        <span onMouseEnter={() => prefetchPage('/gantt')} onFocus={() => prefetchPage('/gantt')}>
+          甘特图
+        </span>
+      )
+    },
+    {
+      key: '/monthly',
+      icon: <FundOutlined />,
+      label: (
+        <span onMouseEnter={() => prefetchPage('/monthly')} onFocus={() => prefetchPage('/monthly')}>
+          月度统计
+        </span>
+      )
+    },
+    {
+      key: '/tasks/new',
+      icon: <PlusOutlined />,
+      label: (
+        <span onMouseEnter={() => prefetchPage('/tasks/new')} onFocus={() => prefetchPage('/tasks/new')}>
+          发布任务
+        </span>
+      )
+    },
+    {
+      key: '/revoked',
+      icon: <ReloadOutlined />,
+      label: (
+        <span onMouseEnter={() => prefetchPage('/revoked')} onFocus={() => prefetchPage('/revoked')}>
+          已撤销
+        </span>
+      )
+    },
+    {
+      key: '/groups',
+      icon: <TeamOutlined />,
+      label: (
+        <span onMouseEnter={() => prefetchPage('/groups')} onFocus={() => prefetchPage('/groups')}>
+          群组管理
+        </span>
+      )
+    },
+    {
+      key: '/profile',
+      icon: <UserOutlined />,
+      label: (
+        <span onMouseEnter={() => prefetchPage('/profile')} onFocus={() => prefetchPage('/profile')}>
+          个人中心
+        </span>
+      )
+    }
   ];
 
   const selectedKey = location.pathname.startsWith('/tasks/')
@@ -183,7 +262,7 @@ export function AppLayout() {
 
   return (
     <Layout style={{ minHeight: '100vh' }}>
-      <Sider width={216} className="app-sider" theme={themeMode === 'dark' ? 'dark' : 'light'}>
+      <Sider width={168} className="app-sider" theme={themeMode === 'dark' ? 'dark' : 'light'}>
         <Link to="/" style={{ color: 'inherit' }}>
           <div className="app-logo">
             <span className="app-logo-mark">
@@ -196,8 +275,8 @@ export function AppLayout() {
           mode="inline"
           selectedKeys={[selectedKey]}
           items={menuItems}
-          onClick={({ key }) => navigate(key)}
-          style={{ borderInlineEnd: 'none', padding: '4px 10px' }}
+          onClick={({ key }) => startTransition(() => navigate(key))}
+          style={{ borderInlineEnd: 'none', padding: '4px 8px' }}
         />
       </Sider>
       <Layout>
@@ -283,25 +362,35 @@ export function AppLayout() {
             >
               <Space style={{ cursor: 'pointer', padding: '0 4px' }} size={8}>
                 <Avatar
-                  size={32}
-                  style={{ background: me?.avatarColor ?? '#4F46E5', fontSize: 14 }}
+                  size={26}
+                  style={{ background: me?.avatarColor ?? '#4F46E5', fontSize: 12 }}
                 >
                   {me?.displayName?.slice(0, 1) ?? '?'}
                 </Avatar>
-                <span style={{ fontSize: 13 }}>{me?.displayName ?? ''}</span>
+                <span style={{ fontSize: 12 }}>{me?.displayName ?? ''}</span>
               </Space>
             </Dropdown>
           </div>
         </Header>
         <Content className="app-content">
-          <Outlet />
+          <Suspense
+            fallback={
+              <div className="page-loading">
+                <Spin />
+              </div>
+            }
+          >
+            <Outlet />
+          </Suspense>
         </Content>
       </Layout>
-      <TaskDetailDrawer
-        taskId={notifTaskId}
-        open={!!notifTaskId}
-        onClose={() => setNotifTaskId(null)}
-      />
+      {notifTaskId != null && (
+        <TaskDetailDrawer
+          taskId={notifTaskId}
+          open
+          onClose={() => setNotifTaskId(null)}
+        />
+      )}
     </Layout>
   );
 }
